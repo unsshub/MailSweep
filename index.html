@@ -1,0 +1,574 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>MailSweep — Gmail Search & Clean</title>
+    <script src="https://accounts.google.com/gsi/client" async defer></script>
+    <script src="https://cdn.tailwindcss.com"></script>
+    <link href="https://fonts.googleapis.com/css2?family=Space+Grotesk:wght@300;400;500;600;700&display=swap" rel="stylesheet">
+    <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.5.1/css/all.min.css">
+    <script>
+        tailwind.config = { theme: { extend: { fontFamily: { display: ['"Space Grotesk"', 'sans-serif'] } } } }
+    </script>
+    <style>
+        :root {
+            --bg:#0B0B0F;--surface:#111116;--card:#18181F;--card-hover:#1E1E28;
+            --border:#27273A;--border-light:#35354A;--fg:#EAEAF0;--fg-sec:#A8A8C0;
+            --muted:#5E5E78;--accent:#F59E0B;--accent-hover:#D97706;
+            --accent-glow:rgba(245,158,11,0.12);--danger:#EF4444;--danger-hover:#DC2626;
+            --danger-glow:rgba(239,68,68,0.12);--success:#10B981;
+            --success-glow:rgba(16,185,129,0.12);--read:#3B82F6;--read-hover:#2563EB;
+            --read-glow:rgba(59,130,246,0.12);
+        }
+        *{box-sizing:border-box;margin:0;padding:0}
+        body{background:var(--bg);color:var(--fg);font-family:'Space Grotesk',sans-serif;min-height:100vh;overflow-x:hidden}
+        .bg-mesh{position:fixed;inset:0;z-index:0;pointer-events:none;overflow:hidden}
+        .bg-mesh .orb{position:absolute;border-radius:50%;filter:blur(140px);opacity:.08}
+        .orb-1{width:600px;height:600px;background:var(--accent);top:-200px;right:-200px;animation:of 25s ease-in-out infinite}
+        .orb-2{width:500px;height:500px;background:var(--danger);bottom:-200px;left:-150px;animation:of 30s ease-in-out infinite reverse}
+        @keyframes of{0%,100%{transform:translate(0,0) scale(1)}33%{transform:translate(40px,-30px) scale(1.05)}66%{transform:translate(-20px,20px) scale(.95)}}
+        .screen{display:none;position:relative;z-index:1}.screen.active{display:flex}
+        .input-field{background:var(--surface);border:1px solid var(--border);color:var(--fg);padding:12px 16px;border-radius:10px;font-family:inherit;font-size:14px;outline:none;width:100%;transition:border-color .2s,box-shadow .2s}
+        .input-field:focus{border-color:var(--accent);box-shadow:0 0 0 3px var(--accent-glow)}
+        .input-field::placeholder{color:var(--muted)}
+        .btn{display:inline-flex;align-items:center;justify-content:center;gap:8px;padding:10px 18px;border-radius:10px;font-family:inherit;font-size:13px;font-weight:600;border:none;cursor:pointer;transition:all .2s;outline:none;white-space:nowrap}
+        .btn:focus-visible{box-shadow:0 0 0 3px var(--accent-glow)}
+        .btn-primary{background:var(--accent);color:#000}.btn-primary:hover{background:var(--accent-hover);transform:translateY(-1px);box-shadow:0 4px 20px var(--accent-glow)}
+        .btn-danger{background:var(--danger);color:#fff}.btn-danger:hover{background:var(--danger-hover);transform:translateY(-1px);box-shadow:0 4px 20px var(--danger-glow)}
+        .btn-read{background:var(--read);color:#fff}.btn-read:hover{background:var(--read-hover);transform:translateY(-1px);box-shadow:0 4px 20px var(--read-glow)}
+        .btn-ghost{background:transparent;color:var(--fg-sec);border:1px solid var(--border)}.btn-ghost:hover{background:var(--card);color:var(--fg);border-color:var(--border-light)}
+        .btn-sm{padding:7px 14px;font-size:12px;border-radius:8px}
+        .btn-xs{padding:5px 10px;font-size:11px;border-radius:6px}
+        .btn:disabled{opacity:.4;cursor:not-allowed;transform:none!important;box-shadow:none!important}
+        .card{background:var(--card);border:1px solid var(--border);border-radius:14px}
+        .search-result{background:var(--card);border:1px solid var(--border);border-radius:14px;padding:20px 24px;transition:all .25s;position:relative;overflow:hidden}
+        .search-result:hover{border-color:var(--border-light);background:var(--card-hover)}
+        .search-result.deleting{opacity:.4;pointer-events:none}.search-result.deleting .btn{display:none}
+        .result-accent{position:absolute;top:0;left:0;width:4px;height:100%;border-radius:4px 0 0 4px}
+        .modal-overlay{position:fixed;inset:0;z-index:100;background:rgba(0,0,0,.7);backdrop-filter:blur(8px);display:flex;align-items:center;justify-content:center;padding:20px;opacity:0;pointer-events:none;transition:opacity .25s}
+        .modal-overlay.visible{opacity:1;pointer-events:all}
+        .modal-box{background:var(--surface);border:1px solid var(--border);border-radius:18px;padding:32px;max-width:520px;width:100%;transform:scale(.95) translateY(10px);transition:transform .25s}
+        .modal-overlay.visible .modal-box{transform:scale(1) translateY(0)}
+        .progress-track{height:8px;background:rgba(255,255,255,.06);border-radius:4px;overflow:hidden}
+        .progress-fill{height:100%;border-radius:4px;transition:width .3s ease;background:linear-gradient(90deg,var(--accent),#FBBF24)}
+        .toast{padding:14px 20px;border-radius:12px;font-size:13px;font-weight:500;display:flex;align-items:center;gap:10px;min-width:280px;max-width:420px;animation:ti .3s ease,to .3s ease 3.7s forwards;border:1px solid var(--border);background:var(--surface)}
+        .toast.success{border-color:var(--success);background:var(--success-glow)}
+        .toast.error{border-color:var(--danger);background:var(--danger-glow)}
+        .toast.info{border-color:var(--accent);background:var(--accent-glow)}
+        @keyframes ti{from{opacity:0;transform:translateX(40px)}to{opacity:1;transform:translateX(0)}}
+        @keyframes to{from{opacity:1}to{opacity:0;transform:translateX(40px)}}
+        .scan-pulse{animation:pu 2s ease-in-out infinite}@keyframes pu{0%,100%{opacity:1}50%{opacity:.5}}
+        .select-field{background:var(--surface);border:1px solid var(--border);color:var(--fg);padding:10px 14px;border-radius:10px;font-family:inherit;font-size:13px;outline:none;cursor:pointer;appearance:none;background-image:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='12' height='12' viewBox='0 0 24 24' fill='none' stroke='%235E5E78' stroke-width='2'%3E%3Cpath d='M6 9l6 6 6-6'/%3E%3C/svg%3E");background-repeat:no-repeat;background-position:right 12px center;padding-right:36px}
+        .select-field:focus{border-color:var(--accent)}
+        .empty-state{text-align:center;padding:60px 20px;color:var(--muted)}
+        .empty-state i{font-size:48px;margin-bottom:16px;color:var(--border-light)}
+        .log-box{max-height:120px;overflow-y:auto;font-size:11px;font-family:monospace;padding:8px 10px;border-radius:8px;background:var(--bg);border:1px solid var(--border);color:var(--muted);line-height:1.6;margin-top:8px;}
+        .log-box .log-ok{color:var(--success)}.log-box .log-err{color:var(--danger)}.log-box .log-info{color:var(--accent)}
+        ::-webkit-scrollbar{width:6px}::-webkit-scrollbar-track{background:transparent}::-webkit-scrollbar-thumb{background:var(--border);border-radius:3px}
+        @media(max-width:640px){.search-result{padding:16px}.result-actions{flex-direction:column!important}.result-actions .btn{width:100%}}
+        @media(prefers-reduced-motion:reduce){*,*::before,*::after{animation-duration:.01ms!important;transition-duration:.01ms!important}}
+    </style>
+</head>
+<body>
+    <div class="bg-mesh"><div class="orb orb-1"></div><div class="orb orb-2"></div></div>
+    <div id="toast-container" style="position:fixed;top:20px;right:20px;z-index:200;display:flex;flex-direction:column;gap:8px;"></div>
+
+    <!-- SETUP -->
+    <div id="setup-screen" class="screen active flex-col items-center justify-center min-h-screen px-4">
+        <div style="max-width:520px;width:100%;">
+            <div class="text-center mb-10">
+                <div class="inline-flex items-center justify-center w-16 h-16 rounded-2xl mb-6" style="background:var(--accent-glow);border:1px solid rgba(245,158,11,.2);"><i class="fa-solid fa-broom text-2xl" style="color:var(--accent);"></i></div>
+                <h1 class="text-4xl font-bold tracking-tight mb-3">MailSweep</h1>
+                <p style="color:var(--fg-sec);" class="text-base leading-relaxed">Search by keyword. See the count. Read or trash all at once.</p>
+            </div>
+            <div class="card p-6 mb-4">
+                <label class="block text-sm font-semibold mb-2" style="color:var(--fg-sec);"><i class="fa-solid fa-key mr-1" style="color:var(--accent);"></i> Google Cloud Client ID</label>
+                <input id="client-id-input" type="text" class="input-field mb-3" placeholder="xxxx.apps.googleusercontent.com" spellcheck="false">
+                <details class="text-xs" style="color:var(--muted);"><summary class="cursor-pointer font-semibold mb-2" style="color:var(--fg-sec);">How to get one</summary>
+                    <ol class="list-decimal list-inside space-y-1 pl-1">
+                        <li>Go to <a href="https://console.cloud.google.com/" target="_blank" style="color:var(--accent);text-decoration:underline;">Google Cloud Console</a></li>
+                        <li>Create project → Enable Gmail API</li>
+                        <li>Credentials → OAuth 2.0 Client ID (Web application)</li>
+                        <li>Add <code style="background:var(--card);padding:1px 5px;border-radius:4px;">http://localhost:5500</code> to origins</li>
+                        <li>Copy Client ID here</li>
+                    </ol>
+                </details>
+            </div>
+            <button class="btn btn-primary w-full text-base" onclick="onSetupSubmit()"><i class="fa-solid fa-plug"></i> Connect</button>
+        </div>
+    </div>
+
+    <!-- AUTH -->
+    <div id="auth-screen" class="screen flex-col items-center justify-center min-h-screen px-4">
+        <div class="text-center">
+            <div class="scan-pulse mb-6"><div class="inline-flex items-center justify-center w-16 h-16 rounded-2xl" style="background:var(--accent-glow);border:1px solid rgba(245,158,11,.2);"><i class="fa-solid fa-envelope text-2xl" style="color:var(--accent);"></i></div></div>
+            <h2 class="text-2xl font-bold mb-2">Sign in to Gmail</h2>
+            <p class="mb-8" style="color:var(--fg-sec);">We need read and trash permission for your Gmail.</p>
+            <button class="btn btn-primary text-base" onclick="requestAccess()"><i class="fa-brands fa-google"></i> Sign in with Google</button><br>
+            <button class="btn btn-ghost mt-3 text-sm" onclick="showScreen('setup-screen')"><i class="fa-solid fa-arrow-left"></i> Back</button>
+        </div>
+    </div>
+
+    <!-- MAIN APP -->
+    <div id="app-screen" class="screen flex-col min-h-screen">
+        <header class="flex items-center justify-between px-6 py-4" style="border-bottom:1px solid var(--border);background:rgba(11,11,15,.85);backdrop-filter:blur(12px);position:sticky;top:0;z-index:10;">
+            <div class="flex items-center gap-3">
+                <div class="w-8 h-8 rounded-lg flex items-center justify-center" style="background:var(--accent-glow);"><i class="fa-solid fa-broom text-sm" style="color:var(--accent);"></i></div>
+                <span class="font-bold text-lg hidden sm:inline">MailSweep</span>
+            </div>
+            <div class="flex items-center gap-3">
+                <span class="text-xs px-2 py-1 rounded-md" style="background:var(--success-glow);color:var(--success);border:1px solid rgba(16,185,129,.2);"><i class="fa-solid fa-circle text-[6px] mr-1"></i> Connected</span>
+                <span id="user-email-display" class="text-sm hidden sm:inline" style="color:var(--muted);"></span>
+                <button class="btn btn-ghost btn-xs" onclick="onSignOut()" title="Sign out"><i class="fa-solid fa-right-from-bracket"></i></button>
+            </div>
+        </header>
+
+        <main class="flex-1 px-4 sm:px-6 py-6" style="max-width:800px;width:100%;margin:0 auto;">
+            <div class="card p-5 mb-6">
+                <div class="flex items-center gap-2 mb-3">
+                    <i class="fa-solid fa-magnifying-glass" style="color:var(--accent);"></i>
+                    <span class="font-semibold text-sm">Search your Gmail</span>
+                </div>
+                <div class="flex gap-3">
+                    <input id="search-input" type="text" class="input-field flex-1" placeholder='Try: "google", "newsletter", "offer"...' onkeydown="if(event.key==='Enter')onScan()">
+                    <select id="label-select" class="select-field" style="width:auto;min-width:120px;">
+                        <option value="INBOX">Inbox</option>
+                        <option value="">All Mail</option>
+                        <option value="CATEGORY_PROMOTIONS">Promotions</option>
+                        <option value="CATEGORY_SOCIAL">Social</option>
+                        <option value="CATEGORY_UPDATES">Updates</option>
+                        <option value="SPAM">Spam</option>
+                        <option value="TRASH">Trash</option>
+                    </select>
+                    <button id="scan-btn" class="btn btn-primary" onclick="onScan()"><i class="fa-solid fa-search"></i> Scan</button>
+                </div>
+                <div class="flex flex-wrap gap-2 mt-3">
+                    <span class="text-xs" style="color:var(--muted);">Quick:</span>
+                    <button class="btn btn-ghost btn-xs" onclick="quickSearch('newsletter')">newsletter</button>
+                    <button class="btn btn-ghost btn-xs" onclick="quickSearch('unsubscribe')">unsubscribe</button>
+                    <button class="btn btn-ghost btn-xs" onclick="quickSearch('promotion')">promotion</button>
+                    <button class="btn btn-ghost btn-xs" onclick="quickSearch('offer')">offer</button>
+                    <button class="btn btn-ghost btn-xs" onclick="quickSearch('no-reply')">no-reply</button>
+                </div>
+            </div>
+
+            <!-- Scan progress -->
+            <div id="scan-progress-box" class="card p-5 mb-6" style="display:none;">
+                <div class="flex items-center justify-between mb-2">
+                    <div class="flex items-center gap-2">
+                        <div class="scan-pulse"><i class="fa-solid fa-spinner fa-spin" style="color:var(--accent);"></i></div>
+                        <span id="scan-status-text" class="text-sm font-semibold">Scanning...</span>
+                    </div>
+                    <button class="btn btn-ghost btn-xs" onclick="stopScan()"><i class="fa-solid fa-stop"></i> Stop</button>
+                </div>
+                <div class="progress-track mb-2"><div id="scan-bar" class="progress-fill" style="width:0%;"></div></div>
+                <div class="flex justify-between text-xs" style="color:var(--muted);">
+                    <span id="scan-count-text">0 emails found</span>
+                    <span id="scan-estimate-text"></span>
+                </div>
+            </div>
+
+            <!-- Results -->
+            <div id="results-header" class="flex items-center justify-between mb-4" style="display:none;">
+                <h2 class="font-bold text-lg">Results <span id="results-count-badge" class="text-sm font-normal" style="color:var(--muted);"></span></h2>
+                <button class="btn btn-ghost btn-xs" onclick="onClearAll()"><i class="fa-solid fa-broom"></i> Clear All</button>
+            </div>
+            <div id="results-list" class="flex flex-col gap-3"></div>
+            <div id="empty-state" class="empty-state">
+                <i class="fa-solid fa-inbox block"></i>
+                <p class="text-lg font-semibold mb-1" style="color:var(--fg-sec);">No searches yet</p>
+                <p class="text-sm">Type a keyword above and click Scan to find emails.</p>
+            </div>
+        </main>
+    </div>
+
+    <!-- DELETE CONFIRM -->
+    <div id="confirm-modal" class="modal-overlay" role="dialog" aria-modal="true">
+        <div class="modal-box">
+            <div class="flex items-center gap-3 mb-4">
+                <div class="w-10 h-10 rounded-xl flex items-center justify-center" style="background:var(--danger-glow);"><i class="fa-solid fa-triangle-exclamation" style="color:var(--danger);"></i></div>
+                <h3 class="text-xl font-bold">Trash All These Emails?</h3>
+            </div>
+            <p class="text-sm mb-2" style="color:var(--fg-sec);">Move <strong id="confirm-count" style="color:var(--danger);"></strong> emails to Trash:</p>
+            <div id="confirm-query-box" class="mb-2 p-3 rounded-lg" style="background:var(--card);border:1px solid var(--border);">
+                <code id="confirm-query-text" class="text-sm font-bold" style="color:var(--accent);"></code>
+            </div>
+            <p class="text-xs mb-6" style="color:var(--muted);"><i class="fa-solid fa-info-circle mr-1"></i> Emails go to Trash folder. You can recover them within 30 days. After 30 days Google permanently deletes them.</p>
+            <div class="flex gap-3 justify-end">
+                <button class="btn btn-ghost" onclick="hideModal('confirm-modal')">Cancel</button>
+                <button class="btn btn-danger" onclick="onConfirmDelete()"><i class="fa-solid fa-trash"></i> Move to Trash</button>
+            </div>
+        </div>
+    </div>
+
+    <!-- PROGRESS MODAL -->
+    <div id="progress-modal" class="modal-overlay" role="dialog" aria-modal="true">
+        <div class="modal-box" style="max-width:580px;">
+            <div class="text-center mb-4">
+                <div class="scan-pulse inline-block mb-3"><div class="inline-flex items-center justify-center w-14 h-14 rounded-2xl" style="background:var(--danger-glow);"><i class="fa-solid fa-trash text-xl" style="color:var(--danger);"></i></div></div>
+                <h3 class="text-xl font-bold mb-1">Moving Emails to Trash</h3>
+                <p id="progress-label" class="text-sm" style="color:var(--fg-sec);">Preparing...</p>
+            </div>
+            <div class="progress-track mb-3"><div id="delete-bar" class="progress-fill" style="width:0%;background:linear-gradient(90deg,var(--danger),#F87171);"></div></div>
+            <div class="flex justify-center gap-8 mb-4 text-sm">
+                <div><div id="del-done" class="text-xl font-bold" style="color:var(--success);">0</div><div style="color:var(--muted);">Trashed</div></div>
+                <div><div id="del-left" class="text-xl font-bold" style="color:var(--fg-sec);">0</div><div style="color:var(--muted);">Remaining</div></div>
+                <div><div id="del-fail" class="text-xl font-bold" style="color:var(--danger);">0</div><div style="color:var(--muted);">Failed</div></div>
+            </div>
+            <!-- Live log -->
+            <div id="del-log" class="log-box"></div>
+            <div class="mt-4 text-center">
+                <button id="done-btn" class="btn btn-primary" onclick="hideModal('progress-modal')" style="display:none;"><i class="fa-solid fa-check"></i> Done</button>
+            </div>
+        </div>
+    </div>
+
+    <script>
+        const state = {
+            clientId: localStorage.getItem('ms_client_id') || '',
+            accessToken: '', userEmail: '',
+            results: [],
+            isScanning: false, scanAbort: false,
+            isDeleting: false, pendingDeleteId: null,
+        };
+        let tokenClient = null;
+        let resultIdCounter = 0;
+
+        document.addEventListener('DOMContentLoaded', () => {
+            if (state.clientId) document.getElementById('client-id-input').value = state.clientId;
+            document.getElementById('client-id-input').addEventListener('keydown', e => { if (e.key === 'Enter') onSetupSubmit(); });
+            document.addEventListener('keydown', e => {
+                if (e.key === 'Escape') { hideModal('confirm-modal'); if (!state.isDeleting) hideModal('progress-modal'); }
+            });
+        });
+
+        function showScreen(id) { document.querySelectorAll('.screen').forEach(s => s.classList.remove('active')); document.getElementById(id).classList.add('active'); }
+        function showModal(id) { const el = document.getElementById(id); el.style.display = 'flex'; requestAnimationFrame(() => el.classList.add('visible')); }
+        function hideModal(id) { const el = document.getElementById(id); el.classList.remove('visible'); setTimeout(() => { el.style.display = ''; }, 250); }
+
+        function showToast(msg, type = 'info') {
+            const c = document.getElementById('toast-container');
+            const icons = { success:'fa-check-circle', error:'fa-circle-xmark', info:'fa-circle-info' };
+            const colors = { success:'var(--success)', error:'var(--danger)', info:'var(--accent)' };
+            const t = document.createElement('div'); t.className = `toast ${type}`;
+            t.innerHTML = `<i class="fa-solid ${icons[type]}" style="color:${colors[type]};font-size:16px;flex-shrink:0;"></i><span>${msg}</span>`;
+            c.appendChild(t); setTimeout(() => t.remove(), 4200);
+        }
+
+        // ==================== AUTH ====================
+        function onSetupSubmit() {
+            const id = document.getElementById('client-id-input').value.trim();
+            if (!id) { showToast('Enter your Client ID.', 'error'); return; }
+            if (typeof google === 'undefined' || !google.accounts) { showToast('Google script failed to load. Refresh.', 'error'); return; }
+            state.clientId = id; localStorage.setItem('ms_client_id', id);
+            initOAuth(id); showScreen('auth-screen');
+        }
+        function initOAuth(cid) {
+            tokenClient = google.accounts.oauth2.initTokenClient({
+                client_id: cid, scope: 'https://www.googleapis.com/auth/gmail.modify',
+                callback: handleToken,
+                error_callback: err => { console.error(err); showToast('Auth failed: ' + (err.message || 'Unknown'), 'error'); }
+            });
+        }
+        function requestAccess() { if (!tokenClient) { showToast('OAuth not ready.', 'error'); return; } tokenClient.requestAccessToken({ prompt: 'consent' }); }
+
+        async function handleToken(resp) {
+            if (resp.error) { showToast('Auth error: ' + resp.error, 'error'); return; }
+            state.accessToken = resp.access_token;
+            try {
+                const p = await gmailFetch('https://gmail.googleapis.com/gmail/v1/users/me/profile');
+                state.userEmail = p.emailAddress;
+                document.getElementById('user-email-display').textContent = state.userEmail;
+                showScreen('app-screen');
+            } catch (e) { showToast('Failed: ' + e.message, 'error'); showScreen('setup-screen'); }
+        }
+
+        // ==================== GMAIL API ====================
+        async function gmailFetch(url) {
+            const r = await fetch(url, { headers: { 'Authorization': 'Bearer ' + state.accessToken } });
+            if (r.status === 401) throw new Error('Token expired. Sign in again.');
+            if (!r.ok) { const e = await r.json().catch(() => ({})); throw new Error(e.error?.message || 'HTTP ' + r.status); }
+            return r.json();
+        }
+
+        // ==================== SCAN ====================
+        function quickSearch(q) { document.getElementById('search-input').value = q; onScan(); }
+
+        async function onScan() {
+            const query = document.getElementById('search-input').value.trim();
+            if (!query) { showToast('Type a keyword to search.', 'error'); return; }
+            if (state.isScanning) { showToast('Already scanning.', 'info'); return; }
+
+            const label = document.getElementById('label-select').value;
+            state.isScanning = true; state.scanAbort = false;
+            document.getElementById('scan-btn').disabled = true;
+            document.getElementById('scan-progress-box').style.display = '';
+            document.getElementById('scan-bar').style.width = '0%';
+            document.getElementById('scan-count-text').textContent = 'Starting search...';
+            document.getElementById('scan-estimate-text').textContent = '';
+            document.getElementById('scan-status-text').textContent = 'Searching: "' + query + '"';
+
+            const allIds = [];
+            let pageToken = null;
+            let estimate = null;
+
+            try {
+                let firstUrl = `https://gmail.googleapis.com/gmail/v1/users/me/messages?q=${encodeURIComponent(query)}&maxResults=500&fields=messages(id),nextPageToken,resultSizeEstimate`;
+                if (label) firstUrl += `&labelIds=${label}`;
+                const firstPage = await gmailFetch(firstUrl);
+                estimate = firstPage.resultSizeEstimate || 0;
+                (firstPage.messages || []).forEach(m => allIds.push(m.id));
+                pageToken = firstPage.nextPageToken || null;
+
+                document.getElementById('scan-estimate-text').textContent = '~' + formatNumber(estimate) + ' total';
+                document.getElementById('scan-count-text').textContent = formatNumber(allIds.length) + ' found';
+
+                while (pageToken && !state.scanAbort) {
+                    await sleep(100);
+                    let nextUrl = `https://gmail.googleapis.com/gmail/v1/users/me/messages?q=${encodeURIComponent(query)}&maxResults=500&fields=messages(id),nextPageToken&pageToken=${pageToken}`;
+                    if (label) nextUrl += `&labelIds=${label}`;
+                    try {
+                        const page = await gmailFetch(nextUrl);
+                        (page.messages || []).forEach(m => allIds.push(m.id));
+                        pageToken = page.nextPageToken || null;
+                        const pct = estimate > 0 ? Math.min(95, (allIds.length / estimate) * 100) : 50;
+                        document.getElementById('scan-bar').style.width = pct + '%';
+                        document.getElementById('scan-count-text').textContent = formatNumber(allIds.length) + ' found';
+                    } catch (e) {
+                        console.warn('Page error:', e.message);
+                        await sleep(1000);
+                    }
+                }
+            } catch (err) {
+                showToast('Search failed: ' + err.message, 'error');
+            }
+
+            document.getElementById('scan-bar').style.width = '100%';
+            state.isScanning = false;
+            document.getElementById('scan-btn').disabled = false;
+
+            if (state.scanAbort) showToast('Stopped. Found ' + formatNumber(allIds.length) + ' emails.', 'info');
+            else if (allIds.length === 0) showToast('No emails found for "' + query + '"', 'info');
+            else showToast('Found ' + formatNumber(allIds.length) + ' emails for "' + query + '"', 'success');
+
+            if (allIds.length > 0) {
+                state.results.unshift({
+                    id: ++resultIdCounter, query, label: label || 'All Mail',
+                    count: allIds.length, messageIds: allIds,
+                    timestamp: new Date(), deleted: false,
+                });
+            }
+
+            setTimeout(() => { document.getElementById('scan-progress-box').style.display = 'none'; }, 800);
+            renderResults();
+        }
+
+        function stopScan() { state.scanAbort = true; }
+
+        // ==================== RENDER ====================
+        function renderResults() {
+            const listEl = document.getElementById('results-list');
+            const emptyEl = document.getElementById('empty-state');
+            const headerEl = document.getElementById('results-header');
+            const active = state.results.filter(r => !r.deleted);
+
+            if (active.length === 0) { listEl.innerHTML = ''; emptyEl.style.display = ''; headerEl.style.display = 'none'; return; }
+            emptyEl.style.display = 'none'; headerEl.style.display = '';
+            document.getElementById('results-count-badge').textContent = '(' + active.length + ')';
+
+            const sorted = [...active].sort((a, b) => b.count - a.count);
+            const maxCount = sorted[0].count;
+            const colors = ['#F59E0B','#EF4444','#10B981','#06B6D4','#8B5CF6','#EC4899','#14B8A6','#F97316','#6366F1','#84CC16'];
+
+            listEl.innerHTML = sorted.map((r, idx) => {
+                const color = colors[idx % colors.length];
+                const barWidth = Math.max(3, (r.count / maxCount) * 100);
+                const timeStr = formatTime(r.timestamp);
+                return `
+                <div class="search-result ${r.id === state.pendingDeleteId && state.isDeleting ? 'deleting' : ''}" id="result-${r.id}">
+                    <div class="result-accent" style="background:${color};"></div>
+                    <div style="padding-left:12px;">
+                        <div class="flex items-start justify-between gap-3 flex-wrap mb-2">
+                            <div class="min-w-0">
+                                <div class="flex items-center gap-2 flex-wrap">
+                                    <code class="font-bold text-base" style="color:${color};">${escapeHtml(r.query)}</code>
+                                    <span class="text-xs px-2 py-0.5 rounded" style="background:var(--surface);color:var(--muted);border:1px solid var(--border);">${getLabelName(r.label)}</span>
+                                </div>
+                                <div class="text-xs mt-1" style="color:var(--muted);">${timeStr}</div>
+                            </div>
+                            <div class="text-right flex-shrink-0">
+                                <div class="text-3xl font-bold">${formatNumber(r.count)}</div>
+                                <div class="text-xs" style="color:var(--muted);">emails</div>
+                            </div>
+                        </div>
+                        <div class="count-bar-track mb-3"><div class="count-bar-fill" style="width:${barWidth}%;background:${color};"></div></div>
+                        <div class="result-actions flex gap-2 flex-wrap">
+                            <button class="btn btn-read btn-sm" onclick="onRead('${escapeAttr(r.query)}','${escapeAttr(r.label)}')"><i class="fa-solid fa-envelope-open"></i> Read in Gmail</button>
+                            <button class="btn btn-danger btn-sm" onclick="onDeleteClick(${r.id})"><i class="fa-solid fa-trash"></i> Trash All ${formatNumber(r.count)}</button>
+                            <button class="btn btn-ghost btn-xs" onclick="onRemoveResult(${r.id})" title="Remove"><i class="fa-solid fa-xmark"></i></button>
+                        </div>
+                    </div>
+                </div>`;
+            }).join('');
+        }
+
+        // ==================== READ ====================
+        function onRead(query, label) {
+            let gmailQuery = query;
+            const labelMap = { 'INBOX':'in:inbox', 'CATEGORY_PROMOTIONS':'category:promotions', 'CATEGORY_SOCIAL':'category:social', 'CATEGORY_UPDATES':'category:updates', 'SPAM':'in:spam', 'TRASH':'in:trash' };
+            const op = labelMap[label];
+            if (op) gmailQuery = op + ' ' + query;
+            window.open('https://mail.gmail.com/mail/u/0/#search/' + encodeURIComponent(gmailQuery), '_blank');
+        }
+
+        // ==================== DELETE (using batchModify + TRASH label) ====================
+        function onDeleteClick(resultId) {
+            const r = state.results.find(x => x.id === resultId);
+            if (!r || r.deleted) return;
+            state.pendingDeleteId = resultId;
+            document.getElementById('confirm-count').textContent = formatNumber(r.count);
+            document.getElementById('confirm-query-text').textContent = r.query;
+            showModal('confirm-modal');
+        }
+
+        async function onConfirmDelete() {
+            hideModal('confirm-modal');
+            const resultId = state.pendingDeleteId;
+            const r = state.results.find(x => x.id === resultId);
+            if (!r || r.messageIds.length === 0) { showToast('No emails to trash.', 'info'); return; }
+
+            const total = r.messageIds.length;
+
+            // Setup progress modal
+            document.getElementById('del-done').textContent = '0';
+            document.getElementById('del-left').textContent = formatNumber(total);
+            document.getElementById('del-fail').textContent = '0';
+            document.getElementById('delete-bar').style.width = '0%';
+            document.getElementById('done-btn').style.display = 'none';
+            document.getElementById('progress-label').textContent = 'Trashing "' + r.query + '" emails...';
+            document.getElementById('del-log').innerHTML = '';
+            showModal('progress-modal');
+
+            state.isDeleting = true;
+            renderResults();
+
+            let trashed = 0;
+            let failed = 0;
+            const BATCH_SIZE = 200; // Smaller batches = more reliable
+            const BATCH_DELAY = 300;
+
+            for (let i = 0; i < r.messageIds.length; i += BATCH_SIZE) {
+                if (!state.isDeleting) break;
+                const batch = r.messageIds.slice(i, i + BATCH_SIZE);
+                const batchNum = Math.floor(i / BATCH_SIZE) + 1;
+                const totalBatches = Math.ceil(r.messageIds.length / BATCH_SIZE);
+
+                addLog(`Batch ${batchNum}/${totalBatches}: sending ${batch.length} IDs...`, 'info');
+
+                try {
+                    // TEST: First verify the first message ID exists
+                    if (i === 0) {
+                        addLog(`Testing with first ID: ${batch[0].substring(0, 20)}...`, 'info');
+                        const testUrl = `https://gmail.googleapis.com/gmail/v1/users/me/messages/${batch[0]}?fields=id`;
+                        const testRes = await fetch(testUrl, {
+                            headers: { 'Authorization': 'Bearer ' + state.accessToken }
+                        });
+                        if (testRes.ok) {
+                            addLog(`First ID verified OK (status ${testRes.status})`, 'ok');
+                        } else {
+                            const errText = await testRes.text().catch(() => 'unknown');
+                            addLog(`First ID test failed: ${testRes.status} - ${errText}`, 'err');
+                        }
+                    }
+
+                    // Use batchModify to add TRASH label (moves to trash, doesn't permanently delete)
+                    const res = await fetch('https://gmail.googleapis.com/gmail/v1/users/me/messages/batchModify', {
+                        method: 'POST',
+                        headers: {
+                            'Authorization': 'Bearer ' + state.accessToken,
+                            'Content-Type': 'application/json'
+                        },
+                        body: JSON.stringify({
+                            ids: batch,
+                            addLabelIds: ['TRASH']
+                        })
+                    });
+
+                    if (res.ok || res.status === 204) {
+                        trashed += batch.length;
+                        addLog(`Batch ${batchNum}: OK - ${batch.length} emails trashed`, 'ok');
+                    } else {
+                        const errBody = await res.text().catch(() => 'empty response');
+                        failed += batch.length;
+                        addLog(`Batch ${batchNum}: FAILED (${res.status}) - ${errBody}`, 'err');
+                    }
+                } catch (e) {
+                    failed += batch.length;
+                    addLog(`Batch ${batchNum}: ERROR - ${e.message}`, 'err');
+                }
+
+                // Update progress
+                const done = trashed + failed;
+                const pct = Math.round((done / total) * 100);
+                document.getElementById('delete-bar').style.width = pct + '%';
+                document.getElementById('del-done').textContent = formatNumber(trashed);
+                document.getElementById('del-left').textContent = formatNumber(total - done);
+                document.getElementById('del-fail').textContent = formatNumber(failed);
+
+                // Scroll log to bottom
+                const logBox = document.getElementById('del-log');
+                logBox.scrollTop = logBox.scrollHeight;
+
+                await sleep(BATCH_DELAY);
+            }
+
+            state.isDeleting = false;
+            state.pendingDeleteId = null;
+
+            if (failed === 0) {
+                r.deleted = true;
+                r.messageIds = [];
+                addLog(`All done! ${formatNumber(trashed)} emails moved to Trash.`, 'ok');
+            } else {
+                // Remove trashed IDs from the list, keep failed ones
+                r.messageIds = r.messageIds.slice(trashed);
+                r.count = r.messageIds.length;
+                addLog(`Partial: ${formatNumber(trashed)} trashed, ${formatNumber(failed)} failed. You can retry.`, 'err');
+            }
+
+            document.getElementById('progress-label').textContent = 'Finished';
+            document.getElementById('done-btn').style.display = '';
+            renderResults();
+
+            if (failed === 0) showToast(formatNumber(trashed) + ' emails moved to Trash!', 'success');
+            else showToast(formatNumber(trashed) + ' trashed, ' + formatNumber(failed) + ' failed.', 'error');
+        }
+
+        function addLog(msg, type) {
+            const logBox = document.getElementById('del-log');
+            const cls = type === 'ok' ? 'log-ok' : type === 'err' ? 'log-err' : 'log-info';
+            const prefix = type === 'ok' ? '[OK] ' : type === 'err' ? '[FAIL] ' : '[...] ';
+            logBox.innerHTML += `<div class="${cls}">${prefix}${escapeHtml(msg)}</div>`;
+        }
+
+        // ==================== CONTROLS ====================
+        function onRemoveResult(id) { state.results = state.results.filter(r => r.id !== id); renderResults(); }
+        function onClearAll() { state.results = []; renderResults(); showToast('All results cleared.', 'info'); }
+        function onSignOut() {
+            if (tokenClient && google.accounts.oauth2) google.accounts.oauth2.revoke(state.accessToken);
+            Object.assign(state, { accessToken: '', userEmail: '', results: [] });
+            document.getElementById('search-input').value = '';
+            showScreen('setup-screen'); showToast('Signed out.', 'info');
+        }
+
+        // ==================== UTILS ====================
+        function formatNumber(n) { if (n >= 1e6) return (n/1e6).toFixed(1).replace(/\.0$/,'')+'M'; if (n >= 1e3) return (n/1e3).toFixed(1).replace(/\.0$/,'')+'K'; return n.toLocaleString(); }
+        function formatTime(date) { const diff = Date.now() - new Date(date); if (diff < 60000) return 'Just now'; if (diff < 3600000) return Math.floor(diff/60000) + ' min ago'; return new Date(date).toLocaleTimeString([], {hour:'2-digit',minute:'2-digit'}); }
+        function getLabelName(l) { return {'INBOX':'Inbox','':'All Mail','CATEGORY_PROMOTIONS':'Promotions','CATEGORY_SOCIAL':'Social','CATEGORY_UPDATES':'Updates','SPAM':'Spam','TRASH':'Trash'}[l] || l; }
+        function escapeHtml(s) { const d = document.createElement('div'); d.textContent = s; return d.innerHTML; }
+        function escapeAttr(s) { return s.replace(/'/g, "\\'").replace(/"/g, '&quot;'); }
+        function sleep(ms) { return new Promise(r => setTimeout(r, ms)); }
+    </script>
+</body>
+</html>
